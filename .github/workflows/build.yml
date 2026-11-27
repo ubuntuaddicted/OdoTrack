@@ -1,0 +1,73 @@
+name: Build
+
+# Builds the APK and runs the unit tests on every push and pull request.
+# A tag like v0.1.0 also publishes the APK on the repo's Releases page.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      # The signing key lives in repo secrets so every build installs over the last.
+      # Without the secrets the APK is debug-signed (fine for a first test install).
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ODOTRACK_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/odotrack.jks"
+            echo "ODOTRACK_KEYSTORE=$RUNNER_TEMP/odotrack.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ODOTRACK_KEYSTORE_B64 secret; building a debug-signed APK."
+          fi
+
+      - name: Unit tests
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: Build APK
+        env:
+          ODOTRACK_KEYSTORE_PASSWORD: ${{ secrets.ODOTRACK_KEYSTORE_PASSWORD }}
+          ODOTRACK_KEY_ALIAS: ${{ secrets.ODOTRACK_KEY_ALIAS }}
+          ODOTRACK_KEY_PASSWORD: ${{ secrets.ODOTRACK_KEY_PASSWORD }}
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "OdoTrack-${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_NUMBER}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OdoTrack-apk
+          path: OdoTrack-*.apk
+
+      - name: Test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: app/build/reports/tests/
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: OdoTrack-*.apk
