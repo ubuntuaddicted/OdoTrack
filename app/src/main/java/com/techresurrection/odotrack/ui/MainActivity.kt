@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            Section("Fill-up (real odometer)") {
+            Section("Odometer reading") {
                 OutlinedTextField(odo, { odo = it }, label = { Text("Odometer") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,6 +246,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }) { Text("Save fill-up") }
+                OutlinedButton(onClick = {
+                    val reading = odo.toDoubleOrNull()
+                    if (reading == null) {
+                        fuelMsg = "Type the reading from the dash in Odometer first."
+                    } else {
+                        val was = prefs.lastOdometer
+                        prefs.lastOdometer = reading
+                        fuelMsg = "Odometer set to %,.1f (was %,.1f). No fill-up was recorded.".format(reading, was)
+                        odo = ""; refresh++
+                    }
+                }) { Text("Correct odometer only (not a fill-up)") }
                 if (fuelMsg.isNotEmpty()) Text(fuelMsg)
             }
 
