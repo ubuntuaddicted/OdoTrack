@@ -41,3 +41,7 @@ To sign builds with a fixed key so updates install over each other, add repo sec
 3. Set home and work by tapping the buttons while you're there.
 4. Grant permissions, including location **Allow all the time**, then turn on recording.
 5. At each fill-up, enter the odometer in the app.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
