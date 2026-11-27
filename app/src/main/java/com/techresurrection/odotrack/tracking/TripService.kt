@@ -44,6 +44,7 @@ class TripService : Service() {
             ACTION_STOP -> finishTrip()
             else -> if (!running) {
                 running = true
+                Companion.running = true
                 startMs = System.currentTimeMillis()
                 startForeground(
                     Notifications.RECORDING_ID,
@@ -60,6 +61,7 @@ class TripService : Service() {
     }
 
     private fun finishTrip() {
+        Companion.running = false
         if (running) {
             running = false
             client.removeLocationUpdates(callback)
@@ -78,6 +80,7 @@ class TripService : Service() {
     }
 
     override fun onDestroy() {
+        Companion.running = false
         if (running) client.removeLocationUpdates(callback)
         super.onDestroy()
     }
@@ -85,6 +88,9 @@ class TripService : Service() {
     companion object {
         const val ACTION_START = "com.techresurrection.odotrack.START"
         const val ACTION_STOP = "com.techresurrection.odotrack.STOP"
+
+        /** True while a trip is being recorded, for the app screen. */
+        @Volatile var running = false
 
         fun start(context: Context) =
             context.startForegroundService(Intent(context, TripService::class.java).setAction(ACTION_START))

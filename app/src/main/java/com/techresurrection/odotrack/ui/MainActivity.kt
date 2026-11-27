@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -80,11 +82,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Notifications.createChannels(this)
         SyncWorker.schedulePeriodic(this)
+        // Re-register on every open: an app update or Play services can drop the
+        // registration, and registering twice is harmless.
+        val prefs = Prefs(this)
+        if (prefs.trackingEnabled && granted(Manifest.permission.ACTIVITY_RECOGNITION)) {
+            try { Transitions.register(this) } catch (_: Exception) {}
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxWidth()) { Screen() }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh++ // re-read trips and recording state whenever you come back to the app
     }
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -115,13 +128,13 @@ class MainActivity : ComponentActivity() {
         val prefs = remember { Prefs(this) }
         val store = remember { Store(this) }
         val scope = rememberCoroutineScope()
-        @Suppress("UNUSED_VARIABLE") val tick = refresh // recompose after permission answers
+        val tick = refresh // bumps on resume and after permission answers, so everything below re-reads
 
         var url by remember { mutableStateOf(prefs.serverUrl) }
         var key by remember { mutableStateOf(prefs.apiKey) }
-        var status by remember { mutableStateOf(if (prefs.isConfigured) "Vehicle: ${prefs.vehicleName}" else "Not connected yet") }
+        var status by remember { mutableStateOf(if (prefs.isConfigured) "Connected: ${prefs.vehicleName}" else "Not connected yet") }
         var tracking by remember { mutableStateOf(prefs.trackingEnabled) }
-        var offWork by remember { mutableStateOf(prefs.isOffWorkToday()) }
+        var offWork by remember(tick) { mutableStateOf(prefs.isOffWorkToday()) }
         var myCar by remember { mutableStateOf(prefs.myCarName) }
         var pickingCar by remember { mutableStateOf(false) }
         var odo by remember { mutableStateOf("") }
@@ -129,97 +142,82 @@ class MainActivity : ComponentActivity() {
         var cost by remember { mutableStateOf("") }
         var full by remember { mutableStateOf(true) }
         var fuelMsg by remember { mutableStateOf("") }
-        var trips by remember { mutableStateOf(store.recentTrips(20)) }
+        var trips by remember(tick) { mutableStateOf(store.recentTrips(20)) }
         var places by remember { mutableStateOf(placesText(prefs)) }
+        val recording = remember(tick) { TripService.running }
+
+        val setupDone = prefs.isConfigured && prefs.home != null && prefs.work != null &&
+            myCar != null && allForeground() && background() && tracking
+        var showSetup by remember { mutableStateOf(!setupDone) }
+        val fmt = SimpleDateFormat("EEE MMM d, h:mm a", Locale.US)
+        fun reload() { trips = store.recentTrips(20) }
 
         Column(
-            Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("OdoTrack", style = MaterialTheme.typography.headlineMedium)
 
-            Section("1. Connect to OdoDash") {
-                OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Button(onClick = {
-                    prefs.serverUrl = url; prefs.apiKey = key
-                    status = "Connecting..."
-                    scope.launch {
-                        status = withContext(Dispatchers.IO) {
-                            try {
-                                val v = OdoDashClient(prefs.serverUrl, prefs.apiKey).vehicles().firstOrNull()
-                                    ?: return@withContext "Connected, but no vehicles found."
-                                prefs.vehicleId = v.id; prefs.vehicleName = v.name
-                                if (prefs.lastOdometer <= 0.0) v.lastOdometer?.let { prefs.lastOdometer = it }
-                                "Vehicle: ${v.name} (odometer ${v.lastOdometer ?: "?"})"
-                            } catch (e: Exception) {
-                                "Couldn't connect: ${e.message}. Are you on home Wi-Fi or WireGuard?"
-                            }
-                        }
-                    }
-                }) { Text("Save and connect") }
-                Text(status)
-            }
-
-            Section("2. Home and work") {
-                Text(places)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { withCurrentLocation { p -> prefs.home = p; places = placesText(prefs) } }) {
-                        Text("I'm at home")
-                    }
-                    OutlinedButton(onClick = { withCurrentLocation { p -> prefs.work = p; places = placesText(prefs) } }) {
-                        Text("I'm at work")
-                    }
+            // What's happening right now, and the two things you touch day to day.
+            Section(if (recording) "● Recording a trip" else "Not recording") {
+                Text("Last driving signal: ${prefs.lastSignal ?: "none yet"}", style = MaterialTheme.typography.bodySmall)
+                Text("Odometer estimate: %,.1f".format(prefs.lastOdometer), style = MaterialTheme.typography.bodySmall)
+                if (!bluetoothOn()) {
+                    Text("Bluetooth is off. Weekday trips 7:30-4 will ask whose car it was.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-            }
-
-            Section("My car's Bluetooth") {
-                Text(myCar?.let { "My car: $it" } ?: "Not chosen. Pick your car so work vehicles are never mixed in.")
-                Text("Trips on your car's Bluetooth are always yours, at any hour. Trips on another car's Bluetooth are skipped.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = {
-                    if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) askForeground.launch(foregroundPerms)
-                    else pickingCar = !pickingCar
-                }) { Text(if (pickingCar) "Cancel" else "Choose my car") }
-                if (pickingCar) {
-                    pairedDevices().forEach { (address, name, car) ->
-                        Button(onClick = {
-                            prefs.myCarAddress = address; prefs.myCarName = name
-                            myCar = name; pickingCar = false
-                        }, modifier = Modifier.fillMaxWidth()) { Text(if (car) "$name (car)" else name) }
-                    }
-                }
-            }
-
-            Section("3. Permissions and tracking") {
-                if (!allForeground()) {
-                    Text("Needs location, physical activity, notifications and calendar.")
-                    Button(onClick = { askForeground.launch(foregroundPerms) }) { Text("Grant permissions") }
-                } else if (!background()) {
-                    Text("Location must be set to \"Allow all the time\" so trips record with the screen off.")
-                    Button(onClick = { askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) {
-                        Text("Allow all the time")
-                    }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Switch(checked = tracking, onCheckedChange = { on ->
-                            tracking = on; prefs.trackingEnabled = on
-                            if (on) Transitions.register(this@MainActivity) else Transitions.unregister(this@MainActivity)
-                        })
-                        Text("  Record trips automatically")
-                    }
+                if (!tracking) {
+                    Text("Automatic recording is off (Setup, below).", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(offWork, {
                         offWork = it
                         prefs.offWorkFromMs = if (it) System.currentTimeMillis() else 0L
                     })
-                    Text("Off work for the rest of today (day off or half day)")
+                    Text("Off work for the rest of today")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { TripService.start(this@MainActivity) }) { Text("Start trip") }
-                    OutlinedButton(onClick = { TripService.stop(this@MainActivity); trips = store.recentTrips(20) }) { Text("Stop trip") }
+                if (recording) {
+                    OutlinedButton(onClick = { TripService.stop(this@MainActivity); refreshSoon() }) { Text("Stop trip") }
+                } else {
+                    OutlinedButton(onClick = { TripService.start(this@MainActivity); refreshSoon() }) { Text("Start trip manually") }
+                }
+            }
+
+            val unanswered = trips.filter { it.purpose == Purpose.UNKNOWN }
+            if (unanswered.isNotEmpty()) {
+                Section("Needs an answer") {
+                    unanswered.forEach { t ->
+                        Text("${fmt.format(Date(t.startMs))} · %.1f mi".format(t.gpsMiles))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.BUSINESS); reload() }) { Text("Business") }
+                            OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.PERSONAL); reload() }) { Text("Personal") }
+                        }
+                        if (t.description == Classification.ASK_CAR) {
+                            OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); reload() }) { Text("Work vehicle, delete it") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+
+            Section("Recent trips") {
+                OutlinedButton(onClick = {
+                    val n = store.pendingCount()
+                    SyncWorker.enqueue(this@MainActivity)
+                    reload()
+                    toast(if (n == 0) "Nothing to send. Every answered trip is already in OdoDash."
+                          else "Sending $n item(s). Needs WireGuard or home Wi-Fi; it retries until it gets through.")
+                }) { Text("Sync now") }
+                if (trips.isEmpty()) Text("No trips yet.")
+                trips.filter { it.purpose != Purpose.UNKNOWN }.forEach { t ->
+                    HorizontalDivider()
+                    Text(fmt.format(Date(t.startMs)))
+                    Text("%.1f mi · %s · %s".format(t.gpsMiles, t.purpose.name.lowercase(),
+                        if (t.serverId != null && !t.dirty) "✓ in OdoDash" else "waiting to upload"),
+                        style = MaterialTheme.typography.bodySmall)
+                    t.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
 
@@ -244,41 +242,105 @@ class MainActivity : ComponentActivity() {
                             gallons = gallons.toDoubleOrNull(), totalCost = cost.toDoubleOrNull(), fullTank = full)
                         scope.launch {
                             fuelMsg = withContext(Dispatchers.IO) { TripFinisher.recordFuel(this@MainActivity, entry) }
-                            odo = ""; gallons = ""; cost = ""; trips = store.recentTrips(20)
+                            odo = ""; gallons = ""; cost = ""; reload()
                         }
                     }
                 }) { Text("Save fill-up") }
                 if (fuelMsg.isNotEmpty()) Text(fuelMsg)
             }
 
-            Section("Recent trips") {
-                OutlinedButton(onClick = {
-                    val n = store.pendingCount()
-                    SyncWorker.enqueue(this@MainActivity)
-                    trips = store.recentTrips(20)
-                    toast(if (n == 0) "Nothing to send. Every answered trip is already in OdoDash."
-                          else "Sending $n item(s). Needs WireGuard or home Wi-Fi; it retries until it gets through.")
-                }) { Text("Sync now") }
-                if (trips.isEmpty()) Text("No trips yet.")
-                val fmt = SimpleDateFormat("EEE MMM d, h:mm a", Locale.US)
-                trips.forEach { t ->
-                    HorizontalDivider()
-                    Text("${fmt.format(Date(t.startMs))}  ·  %.1f mi  ·  %s%s".format(
-                        t.gpsMiles, t.purpose.name.lowercase(), if (t.serverId != null && !t.dirty) "  ✓" else ""))
-                    t.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    if (t.purpose == Purpose.UNKNOWN) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.BUSINESS); trips = store.recentTrips(20) }) { Text("Business") }
-                            OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.PERSONAL); trips = store.recentTrips(20) }) { Text("Personal") }
+            OutlinedButton(onClick = { showSetup = !showSetup }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showSetup) "Hide setup" else if (setupDone) "Setup ✓  (tap to change)" else "Setup: something still needs doing")
+            }
+
+            if (showSetup) {
+                Section("Connect to OdoDash") {
+                    OutlinedTextField(url, { url = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(key, { key = it }, label = { Text("API key") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        prefs.serverUrl = url; prefs.apiKey = key
+                        status = "Connecting..."
+                        scope.launch {
+                            status = withContext(Dispatchers.IO) {
+                                try {
+                                    val v = OdoDashClient(prefs.serverUrl, prefs.apiKey).vehicles().firstOrNull()
+                                        ?: return@withContext "Connected, but no vehicles found."
+                                    prefs.vehicleId = v.id; prefs.vehicleName = v.name
+                                    if (prefs.lastOdometer <= 0.0) v.lastOdometer?.let { prefs.lastOdometer = it }
+                                    "Connected: ${v.name} (OdoDash odometer ${v.lastOdometer ?: "?"})"
+                                } catch (e: Exception) {
+                                    "Couldn't connect: ${e.message}. Are you on home Wi-Fi or WireGuard?"
+                                }
+                            }
                         }
-                        if (t.description == Classification.ASK_CAR) {
-                            OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); trips = store.recentTrips(20) }) { Text("Work vehicle, delete it") }
+                    }) { Text("Save and connect") }
+                    Text(status)
+                }
+
+                Section("Home and work") {
+                    Text(places)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { withCurrentLocation { p -> prefs.home = p; places = placesText(prefs) } }) { Text("I'm at home") }
+                        OutlinedButton(onClick = { withCurrentLocation { p -> prefs.work = p; places = placesText(prefs) } }) { Text("I'm at work") }
+                    }
+                }
+
+                Section("My car's Bluetooth") {
+                    Text(myCar?.let { "My car: $it" } ?: "Not chosen. Pick your car so work vehicles are never mixed in.")
+                    Text("Trips on your car's Bluetooth are always yours, at any hour. Trips on another car's Bluetooth are skipped.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = {
+                        if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) askForeground.launch(foregroundPerms)
+                        else pickingCar = !pickingCar
+                    }) { Text(if (pickingCar) "Cancel" else "Choose my car") }
+                    if (pickingCar) {
+                        val devices = pairedDevices()
+                        if (devices.isEmpty()) {
+                            Text(if (bluetoothOn()) "No paired devices found." else "Turn Bluetooth on, then tap Choose my car again.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        devices.forEach { (address, name, car) ->
+                            Button(onClick = {
+                                prefs.myCarAddress = address; prefs.myCarName = name
+                                myCar = name; pickingCar = false
+                            }, modifier = Modifier.fillMaxWidth()) { Text(if (car) "$name (car)" else name) }
+                        }
+                    }
+                }
+
+                Section("Permissions and recording") {
+                    if (!allForeground()) {
+                        Text("Needs location, physical activity, notifications, calendar and nearby devices.")
+                        Button(onClick = { askForeground.launch(foregroundPerms) }) { Text("Grant permissions") }
+                    } else if (!background()) {
+                        Text("Location must be set to \"Allow all the time\" so trips record with the screen off.")
+                        Button(onClick = { askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) {
+                            Text("Allow all the time")
+                        }
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = tracking, onCheckedChange = { on ->
+                                tracking = on; prefs.trackingEnabled = on
+                                if (on) Transitions.register(this@MainActivity) else Transitions.unregister(this@MainActivity)
+                            })
+                            Text("  Record trips automatically")
                         }
                     }
                 }
             }
         }
     }
+
+    /** The service starts and stops a moment after the tap, so look again shortly after. */
+    private fun refreshSoon() {
+        window.decorView.postDelayed({ refresh++ }, 800)
+        window.decorView.postDelayed({ refresh++ }, 3000)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun bluetoothOn(): Boolean =
+        getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
     /** Paired Bluetooth devices as (address, name, looks like a car), cars first. */
     @SuppressLint("MissingPermission")

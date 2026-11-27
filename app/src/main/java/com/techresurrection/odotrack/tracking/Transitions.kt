@@ -48,6 +48,9 @@ class TransitionReceiver : BroadcastReceiver() {
         if (!Prefs(context).trackingEnabled || !ActivityTransitionResult.hasResult(intent)) return
         val result = ActivityTransitionResult.extractResult(intent) ?: return
         val last = result.transitionEvents.lastOrNull { it.activityType == DetectedActivity.IN_VEHICLE } ?: return
+        val what = if (last.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER) "Got in a vehicle" else "Got out"
+        Prefs(context).lastSignal = "$what, " +
+            java.text.SimpleDateFormat("EEE h:mm a", java.util.Locale.US).format(java.util.Date())
         try {
             when (last.transitionType) {
                 ActivityTransition.ACTIVITY_TRANSITION_ENTER -> TripService.start(context)

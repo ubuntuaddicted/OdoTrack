@@ -89,6 +89,11 @@ class Prefs(context: Context) {
 
     companion object { const val MAX_EVENTS = 40 }
 
+    /** The last vehicle enter/exit Android reported, e.g. "Got in, Fri 4:13 PM". */
+    var lastSignal: String?
+        get() = p.getString("last_signal", null)
+        set(v) = p.edit().putString("last_signal", v).apply()
+
     fun rules() = Rules(home = home, work = work)
 
     val isConfigured: Boolean get() = apiKey.isNotBlank() && vehicleId > 0
