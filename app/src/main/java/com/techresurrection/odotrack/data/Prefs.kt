@@ -3,7 +3,9 @@ package com.techresurrection.odotrack.data
 import android.content.Context
 import com.techresurrection.odotrack.core.LatLng
 import com.techresurrection.odotrack.core.Rules
-import java.time.LocalDate
+import com.techresurrection.odotrack.core.CarEvent
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Settings. Kept in the app's private storage, which only this app can read.
@@ -45,10 +47,47 @@ class Prefs(context: Context) {
         get() = p.getString("last_odo_s", null)?.toDoubleOrNull() ?: 0.0
         set(v) = p.edit().putString("last_odo_s", v.toString()).apply()
 
-    /** A weekday you're off work, so the 7:30-4 rule doesn't hide your own trips. */
-    fun isDayOff(date: LocalDate): Boolean = p.getString("day_off", null) == date.toString()
-    fun setDayOff(date: LocalDate, off: Boolean) =
-        p.edit().putString("day_off", if (off) date.toString() else null).apply()
+    /**
+     * When you said you were off work for the rest of the day (a day off or a half day).
+     * Any trip ending after this, the same day, is treated as off work.
+     */
+    var offWorkFromMs: Long
+        get() = p.getLong("off_from", 0L)
+        set(v) = p.edit().putLong("off_from", v).apply()
+
+    fun isOffWork(atMs: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val from = offWorkFromMs
+        if (from <= 0 || atMs < from) return false
+        return Instant.ofEpochMilli(from).atZone(zone).toLocalDate() == Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate()
+    }
+
+    fun isOffWorkToday(): Boolean = isOffWork(System.currentTimeMillis())
+
+    /** Your own car's Bluetooth (the Corolla), picked from the phone's paired devices. */
+    var myCarAddress: String?
+        get() = p.getString("my_car_addr", null)
+        set(v) = p.edit().putString("my_car_addr", v).apply()
+
+    var myCarName: String?
+        get() = p.getString("my_car_name", null)
+        set(v) = p.edit().putString("my_car_name", v).apply()
+
+    /** Recent car Bluetooth connects/disconnects, newest last, capped at [MAX_EVENTS]. */
+    fun carEvents(): List<CarEvent> = (p.getString("car_events", "") ?: "").lines().mapNotNull { line ->
+        val parts = line.split("|")
+        if (parts.size != 3) null
+        else CarEvent(parts[0], parts[1] == "1", parts[2].toLongOrNull() ?: return@mapNotNull null)
+    }
+
+    @Synchronized
+    fun addCarEvent(e: CarEvent) {
+        val all = (carEvents() + e).takeLast(MAX_EVENTS)
+        p.edit().putString("car_events", all.joinToString("\n") {
+            "${it.address}|${if (it.connected) 1 else 0}|${it.atMs}"
+        }).apply()
+    }
+
+    companion object { const val MAX_EVENTS = 40 }
 
     fun rules() = Rules(home = home, work = work)
 

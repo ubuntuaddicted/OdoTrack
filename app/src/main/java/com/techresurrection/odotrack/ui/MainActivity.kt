@@ -3,6 +3,7 @@ package com.techresurrection.odotrack.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.bluetooth.BluetoothManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.techresurrection.odotrack.core.Classification
 import com.techresurrection.odotrack.core.LatLng
 import com.techresurrection.odotrack.core.Purpose
 import com.techresurrection.odotrack.data.FuelEntry
@@ -49,6 +51,7 @@ import com.techresurrection.odotrack.data.Store
 import com.techresurrection.odotrack.net.OdoDashClient
 import com.techresurrection.odotrack.notify.Notifications
 import com.techresurrection.odotrack.sync.SyncWorker
+import com.techresurrection.odotrack.tracking.CarBluetoothReceiver
 import com.techresurrection.odotrack.tracking.TripFinisher
 import com.techresurrection.odotrack.tracking.TripService
 import com.techresurrection.odotrack.tracking.Transitions
@@ -56,7 +59,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
-import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
         Manifest.permission.ACTIVITY_RECOGNITION,
         Manifest.permission.POST_NOTIFICATIONS,
         Manifest.permission.READ_CALENDAR,
+        Manifest.permission.BLUETOOTH_CONNECT,
     )
     private var refresh by mutableIntStateOf(0)
     private val askForeground = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
@@ -118,7 +121,9 @@ class MainActivity : ComponentActivity() {
         var key by remember { mutableStateOf(prefs.apiKey) }
         var status by remember { mutableStateOf(if (prefs.isConfigured) "Vehicle: ${prefs.vehicleName}" else "Not connected yet") }
         var tracking by remember { mutableStateOf(prefs.trackingEnabled) }
-        var dayOff by remember { mutableStateOf(prefs.isDayOff(LocalDate.now())) }
+        var offWork by remember { mutableStateOf(prefs.isOffWorkToday()) }
+        var myCar by remember { mutableStateOf(prefs.myCarName) }
+        var pickingCar by remember { mutableStateOf(false) }
         var odo by remember { mutableStateOf("") }
         var gallons by remember { mutableStateOf("") }
         var cost by remember { mutableStateOf("") }
@@ -169,6 +174,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            Section("My car's Bluetooth") {
+                Text(myCar?.let { "My car: $it" } ?: "Not chosen. Pick your car so work vehicles are never mixed in.")
+                Text("Trips on your car's Bluetooth are always yours, at any hour. Trips on another car's Bluetooth are skipped.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = {
+                    if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) askForeground.launch(foregroundPerms)
+                    else pickingCar = !pickingCar
+                }) { Text(if (pickingCar) "Cancel" else "Choose my car") }
+                if (pickingCar) {
+                    pairedDevices().forEach { (address, name, car) ->
+                        Button(onClick = {
+                            prefs.myCarAddress = address; prefs.myCarName = name
+                            myCar = name; pickingCar = false
+                        }, modifier = Modifier.fillMaxWidth()) { Text(if (car) "$name (car)" else name) }
+                    }
+                }
+            }
+
             Section("3. Permissions and tracking") {
                 if (!allForeground()) {
                     Text("Needs location, physical activity, notifications and calendar.")
@@ -188,8 +211,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(dayOff, { dayOff = it; prefs.setDayOff(LocalDate.now(), it) })
-                    Text("Day off today (my weekday trips are my own car)")
+                    Checkbox(offWork, {
+                        offWork = it
+                        prefs.offWorkFromMs = if (it) System.currentTimeMillis() else 0L
+                    })
+                    Text("Off work for the rest of today (day off or half day)")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { TripService.start(this@MainActivity) }) { Text("Start trip") }
@@ -226,7 +252,13 @@ class MainActivity : ComponentActivity() {
             }
 
             Section("Recent trips") {
-                OutlinedButton(onClick = { SyncWorker.enqueue(this@MainActivity); trips = store.recentTrips(20) }) { Text("Sync now") }
+                OutlinedButton(onClick = {
+                    val n = store.pendingCount()
+                    SyncWorker.enqueue(this@MainActivity)
+                    trips = store.recentTrips(20)
+                    toast(if (n == 0) "Nothing to send. Every answered trip is already in OdoDash."
+                          else "Sending $n item(s). Needs WireGuard or home Wi-Fi; it retries until it gets through.")
+                }) { Text("Sync now") }
                 if (trips.isEmpty()) Text("No trips yet.")
                 val fmt = SimpleDateFormat("EEE MMM d, h:mm a", Locale.US)
                 trips.forEach { t ->
@@ -239,11 +271,22 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.BUSINESS); trips = store.recentTrips(20) }) { Text("Business") }
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.PERSONAL); trips = store.recentTrips(20) }) { Text("Personal") }
                         }
+                        if (t.description == Classification.ASK_CAR) {
+                            OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); trips = store.recentTrips(20) }) { Text("Work vehicle, delete it") }
+                        }
                     }
                 }
             }
         }
     }
+
+    /** Paired Bluetooth devices as (address, name, looks like a car), cars first. */
+    @SuppressLint("MissingPermission")
+    private fun pairedDevices(): List<Triple<String, String, Boolean>> = try {
+        getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
+            .map { Triple(it.address, it.name ?: it.address, CarBluetoothReceiver.isCar(it)) }
+            .sortedWith(compareByDescending<Triple<String, String, Boolean>> { it.third }.thenBy { it.second })
+    } catch (_: SecurityException) { emptyList() }
 
     private fun placesText(p: Prefs): String {
         fun s(l: LatLng?) = l?.let { "%.5f, %.5f".format(it.lat, it.lng) } ?: "not set"

@@ -10,12 +10,19 @@ odometer honest with real readings at each fill-up.
   GPS runs only during the drive, in a foreground service with a "Recording trip" notification.
 - **Rules** (`core/TripClassifier.kt`, unit-tested), in order:
   1. Under 0.3 mi: ignored.
-  2. Home ↔ work: **commute**.
-  3. Weekday, 7:30 to 16:00, not touching home: the employer's vehicle, **not logged**.
-     Tick "Day off today" to turn this off for a day.
-  4. Ends near a calendar appointment's address around its time: **business**, titled with the event.
-  5. The drive back from that appointment to home or work: **business**.
-  6. Anything else: a notification asks Business / Personal. No answer within a day → personal.
+  2. Phone on another car's Bluetooth (not yours): not your car, **not logged**.
+  3. Home ↔ work: **commute**.
+  4. No car Bluetooth at all, weekday 7:30 to 16:00, not touching home, and you haven't ticked
+     "Off work for the rest of today": probably a work vehicle, so the notification asks
+     **Work vehicle / Business / Personal**. On your own car's Bluetooth this rule is skipped,
+     so half days and daytime client calls are logged normally.
+  5. Ends near a calendar appointment's address around its time: **business**, titled with the event.
+  6. The drive back from that appointment to home or work: **business**.
+  7. Anything else: a notification asks Business / Personal. No answer within a day → personal
+     (except "whose car?" trips, which wait for you).
+- **Which car:** pick your car once under "My car's Bluetooth". The app notes car Bluetooth
+  connects and disconnects (`tracking/CarBluetoothReceiver.kt`, `core/CarDetector.kt`); your car
+  connected at any point during a drive makes it yours.
 - **Odometer:** each trip is chained from the last known odometer using GPS miles. A fill-up is a
   real reading; the trips since the previous fill-up are scaled to match it
   (`core/OdometerReconciler.kt`). If GPS and the odometer disagree by more than 15–20%,

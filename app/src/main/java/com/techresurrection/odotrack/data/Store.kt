@@ -65,6 +65,12 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1
         writableDatabase.update("trips", t.values(), "id=?", arrayOf(t.id.toString()))
     }
 
+    fun deleteTrip(id: Long) {
+        writableDatabase.delete("trips", "id=?", arrayOf(id.toString()))
+    }
+
+    fun pendingCount(): Int = tripsToSync().size + fuelToSync().size
+
     fun trip(id: Long): Trip? = query("SELECT * FROM trips WHERE id=?", id.toString()).firstOrNull()
 
     fun recentTrips(limit: Int = 50): List<Trip> =

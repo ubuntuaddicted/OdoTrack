@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Which car's Bluetooth the phone is on, to tell your car from a work vehicle. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <application
         android:allowBackup="false"
@@ -35,6 +37,14 @@
 
         <receiver android:name=".tracking.TransitionReceiver" android:exported="false" />
         <receiver android:name=".notify.PurposeReceiver" android:exported="false" />
+        <!-- Exported so the Bluetooth stack can deliver these. Both actions are protected
+             broadcasts, so no other app can send them. -->
+        <receiver android:name=".tracking.CarBluetoothReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".tracking.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

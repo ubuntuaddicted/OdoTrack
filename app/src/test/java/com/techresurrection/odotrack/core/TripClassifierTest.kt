@@ -29,14 +29,33 @@ class TripClassifierTest {
         assertEquals(Purpose.COMMUTE, clf.classify(trip(work, home, t(2026, 2, 6, 13, 37))).purpose)
     }
 
-    @Test fun `weekday daytime run between other places is the work vehicle`() {
+    @Test fun `weekday daytime run with no car bluetooth asks whose car it was`() {
         val r = clf.classify(trip(work, LatLng(42.948, -88.049), t(2026, 2, 12, 9, 15)))
+        assertEquals(Purpose.UNKNOWN, r.purpose)
+        assertEquals(Classification.ASK_CAR, r.description)
+    }
+
+    @Test fun `another car's bluetooth means not my car at any hour`() {
+        val r = clf.classify(trip(work, LatLng(42.948, -88.049), t(2026, 2, 14, 19, 0)), car = CarSignal.OTHER)
         assertEquals(Purpose.WORK_VEHICLE, r.purpose)
+    }
+
+    @Test fun `corolla bluetooth during work hours is my car, a half day`() {
+        val r = clf.classify(trip(work, costco, t(2026, 2, 12, 12, 5)), car = CarSignal.MINE)
+        assertEquals(Purpose.UNKNOWN, r.purpose)
+        assertEquals(null, r.description)
+    }
+
+    @Test fun `corolla bluetooth to a client appointment in work hours is business`() {
+        val job = Appointment("Client", t(2026, 2, 12, 13, 0), t(2026, 2, 12, 14, 0), connie)
+        val r = clf.classify(trip(work, connie, t(2026, 2, 12, 12, 20)), listOf(job), car = CarSignal.MINE)
+        assertEquals(Purpose.BUSINESS, r.purpose)
     }
 
     @Test fun `day off turns the work window off`() {
         val r = clf.classify(trip(LatLng(42.763, -88.211), costco, t(2026, 1, 21, 12, 30)), dayOff = true)
         assertEquals(Purpose.UNKNOWN, r.purpose)
+        assertEquals(null, r.description)
     }
 
     @Test fun `trip to a calendar appointment is business with its title`() {

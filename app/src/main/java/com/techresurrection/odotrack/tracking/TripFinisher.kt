@@ -2,6 +2,8 @@ package com.techresurrection.odotrack.tracking
 
 import android.content.Context
 import com.techresurrection.odotrack.core.BusinessStop
+import com.techresurrection.odotrack.core.CarDetector
+import com.techresurrection.odotrack.core.Classification
 import com.techresurrection.odotrack.core.LatLng
 import com.techresurrection.odotrack.core.OdometerReconciler
 import com.techresurrection.odotrack.core.OdoTrip
@@ -32,7 +34,8 @@ object TripFinisher {
             summary,
             appointments = CalendarMatcher(context).appointmentsAround(endMs),
             lastBusinessStop = lastBusinessStop(context),
-            dayOff = prefs.isDayOff(today),
+            dayOff = prefs.isOffWork(endMs),
+            car = CarDetector.detect(prefs.carEvents(), prefs.myCarAddress, startMs, endMs),
         )
         if (result.purpose == Purpose.TOO_SHORT || result.purpose == Purpose.WORK_VEHICLE) return
 
@@ -48,7 +51,8 @@ object TripFinisher {
             saveBusinessStop(context, BusinessStop(end, today, result.description ?: "Business"))
         }
         if (result.purpose == Purpose.UNKNOWN) {
-            Notifications.askPurpose(context, id, gpsMiles, local(endMs))
+            Notifications.askPurpose(context, id, gpsMiles, local(endMs),
+                askCar = result.description == Classification.ASK_CAR)
         }
         SyncWorker.enqueue(context)
     }
@@ -57,8 +61,31 @@ object TripFinisher {
     fun setPurpose(context: Context, tripId: Long, purpose: Purpose) {
         val store = Store(context)
         val trip = store.trip(tripId) ?: return
-        store.updateTrip(trip.copy(purpose = purpose, dirty = true))
+        if (purpose == Purpose.WORK_VEHICLE) return discard(context, trip)
+        val description = trip.description.takeUnless { it == Classification.ASK_CAR }
+        store.updateTrip(trip.copy(purpose = purpose, description = description, dirty = true))
         Notifications.cancel(context, tripId)
+        SyncWorker.enqueue(context)
+    }
+
+    /**
+     * "That was a work vehicle": drop the trip and take its miles back off the
+     * odometer chain, including any own-car trips logged after it.
+     */
+    private fun discard(context: Context, trip: Trip) {
+        val store = Store(context)
+        val prefs = Prefs(context)
+        val miles = trip.endOdometer - trip.startOdometer
+        store.deleteTrip(trip.id)
+        Notifications.cancel(context, trip.id)
+        if (miles > 0) {
+            store.ownCarTripsSince(trip.endMs).forEach { t ->
+                store.updateTrip(t.copy(
+                    startOdometer = t.startOdometer - miles,
+                    endOdometer = t.endOdometer - miles, dirty = true))
+            }
+            prefs.lastOdometer = prefs.lastOdometer - miles
+        }
         SyncWorker.enqueue(context)
     }
 

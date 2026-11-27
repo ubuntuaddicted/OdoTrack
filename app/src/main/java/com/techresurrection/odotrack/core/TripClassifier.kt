@@ -44,17 +44,25 @@ data class Rules(
     val minMiles: Double = 0.3,
 )
 
-data class Classification(val purpose: Purpose, val description: String? = null)
+data class Classification(val purpose: Purpose, val description: String? = null) {
+    companion object {
+        /** Marks an unknown trip where the question is whose car it was, not why. */
+        const val ASK_CAR = "Work hours, car not identified"
+    }
+}
 
 /**
  * Daniel's rules, in order:
  *  1. Under [Rules.minMiles]: noise, ignore.
- *  2. Home <-> work: commute (own car, not deductible).
- *  3. Weekday, not a day off, starting 7:30-16:00: the employer's vehicle, not logged.
- *  4. Ends near a calendar appointment's address around its time: business.
- *  5. Starts where a business trip ended earlier the same day and ends at home or work:
+ *  2. Phone was on another car's Bluetooth (and not the Corolla's): not your car, not logged.
+ *  3. Home <-> work: commute (own car, not deductible).
+ *  4. No car Bluetooth at all, weekday 7:30-16:00, not off work, not to or from home:
+ *     probably a work vehicle, so ask whose car it was instead of guessing.
+ *     On the Corolla's Bluetooth this rule is skipped, so half days just work.
+ *  5. Ends near a calendar appointment's address around its time: business.
+ *  6. Starts where a business trip ended earlier the same day and ends at home or work:
  *     the drive back, business.
- *  6. Anything else: ask.
+ *  7. Anything else: ask.
  */
 class TripClassifier(private val rules: Rules) {
 
@@ -63,8 +71,10 @@ class TripClassifier(private val rules: Rules) {
         appointments: List<Appointment> = emptyList(),
         lastBusinessStop: BusinessStop? = null,
         dayOff: Boolean = false,
+        car: CarSignal = CarSignal.NONE,
     ): Classification {
         if (trip.miles < rules.minMiles) return Classification(Purpose.TOO_SHORT)
+        if (car == CarSignal.OTHER) return Classification(Purpose.WORK_VEHICLE)
 
         val r = rules.placeRadiusMeters
         val startsHome = trip.start.within(rules.home, r)
@@ -76,9 +86,8 @@ class TripClassifier(private val rules: Rules) {
             return Classification(Purpose.COMMUTE)
         }
 
-        if (isWorkWindow(trip.startTime) && !dayOff && !startsHome && !endsHome) {
-            return Classification(Purpose.WORK_VEHICLE)
-        }
+        val maybeWorkVehicle = car == CarSignal.NONE && isWorkWindow(trip.startTime) &&
+            !dayOff && !startsHome && !endsHome
 
         appointments
             .filter { trip.end.within(it.location, rules.appointmentRadiusMeters) }
@@ -96,7 +105,7 @@ class TripClassifier(private val rules: Rules) {
             return Classification(Purpose.BUSINESS, "Return from ${lastBusinessStop.title}")
         }
 
-        return Classification(Purpose.UNKNOWN)
+        return Classification(Purpose.UNKNOWN, if (maybeWorkVehicle) Classification.ASK_CAR else null)
     }
 
     fun isWorkWindow(t: LocalDateTime): Boolean {

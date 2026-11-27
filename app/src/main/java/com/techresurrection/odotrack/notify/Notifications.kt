@@ -35,14 +35,16 @@ object Notifications {
             .setContentIntent(openApp(context))
             .build()
 
-    fun askPurpose(context: Context, tripId: Long, miles: Double, ended: LocalDateTime) {
+    fun askPurpose(context: Context, tripId: Long, miles: Double, ended: LocalDateTime, askCar: Boolean = false) {
         val text = "%.1f mi, ended %s".format(miles, ended.format(DateTimeFormatter.ofPattern("h:mm a")))
-        val n = Notification.Builder(context, CH_ASK)
+        val b = Notification.Builder(context, CH_ASK)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Business or personal trip?")
-            .setContentText(text)
+            .setContentTitle(if (askCar) "Your car or a work vehicle?" else "Business or personal trip?")
+            .setContentText(if (askCar) "$text. No car Bluetooth during work hours." else text)
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
+        if (askCar) b.addAction(action(context, tripId, Purpose.WORK_VEHICLE, "Work vehicle"))
+        val n = b
             .addAction(action(context, tripId, Purpose.BUSINESS, "Business"))
             .addAction(action(context, tripId, Purpose.PERSONAL, "Personal"))
             .build()

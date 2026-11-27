@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.techresurrection.odotrack.core.Classification
 import com.techresurrection.odotrack.core.Purpose
 import com.techresurrection.odotrack.data.Prefs
 import com.techresurrection.odotrack.data.Store
@@ -39,7 +40,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val api = OdoDashClient(prefs.serverUrl, prefs.apiKey)
 
         val dayAgo = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
-        store.unknownTrips().filter { it.endMs < dayAgo }.forEach {
+        // "Whose car?" trips wait for you: guessing personal could log a work vehicle's miles.
+        store.unknownTrips().filter { it.endMs < dayAgo && it.description != Classification.ASK_CAR }.forEach {
             store.updateTrip(it.copy(purpose = Purpose.PERSONAL, dirty = true))
         }
 
