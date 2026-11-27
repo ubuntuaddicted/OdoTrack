@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -88,13 +89,23 @@ class MainActivity : ComponentActivity() {
     private fun background() = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
 
     @SuppressLint("MissingPermission")
-    private fun withCurrentLocation(done: (LatLng?) -> Unit) {
-        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) return done(null)
+    private fun withCurrentLocation(done: (LatLng) -> Unit) {
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            toast("Location permission is needed first. Allow it, then tap again.")
+            askForeground.launch(foregroundPerms)
+            return
+        }
+        toast("Getting your location…")
         LocationServices.getFusedLocationProviderClient(this)
             .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
-            .addOnSuccessListener { done(it?.let { l -> LatLng(l.latitude, l.longitude) }) }
-            .addOnFailureListener { done(null) }
+            .addOnSuccessListener { l ->
+                if (l == null) toast("Couldn't get a GPS fix. Make sure Location is on and try again.")
+                else { done(LatLng(l.latitude, l.longitude)); toast("Saved") }
+            }
+            .addOnFailureListener { toast("Couldn't get your location: ${it.message}") }
     }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     @Composable
     private fun Screen() {
@@ -149,10 +160,10 @@ class MainActivity : ComponentActivity() {
             Section("2. Home and work") {
                 Text(places)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { withCurrentLocation { it?.let { p -> prefs.home = p; places = placesText(prefs) } } }) {
+                    OutlinedButton(onClick = { withCurrentLocation { p -> prefs.home = p; places = placesText(prefs) } }) {
                         Text("I'm at home")
                     }
-                    OutlinedButton(onClick = { withCurrentLocation { it?.let { p -> prefs.work = p; places = placesText(prefs) } } }) {
+                    OutlinedButton(onClick = { withCurrentLocation { p -> prefs.work = p; places = placesText(prefs) } }) {
                         Text("I'm at work")
                     }
                 }

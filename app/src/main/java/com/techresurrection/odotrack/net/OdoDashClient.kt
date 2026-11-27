@@ -17,8 +17,13 @@ class OdoDashClient(private val baseUrl: String, private val apiKey: String) {
         return (0 until arr.length()).map { i ->
             val v = arr.getJSONObject(i)
             val stats = v.optJSONObject("stats")
+            // OdoDash reports last_odometer as 0 until a trip or fill-up exists,
+            // so take the higher of it and the vehicle's starting odometer.
             val last = stats?.takeUnless { it.isNull("last_odometer") }?.optDouble("last_odometer")
-            VehicleInfo(v.getInt("id"), v.optString("name"), last ?: v.optDouble("starting_odometer").takeIf { !it.isNaN() })
+                ?.takeIf { !it.isNaN() && it > 0 }
+            val start = v.takeUnless { it.isNull("starting_odometer") }?.optDouble("starting_odometer")
+                ?.takeIf { !it.isNaN() && it > 0 }
+            VehicleInfo(v.getInt("id"), v.optString("name"), listOfNotNull(last, start).maxOrNull())
         }
     }
 
