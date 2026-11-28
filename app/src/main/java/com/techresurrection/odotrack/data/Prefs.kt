@@ -2,6 +2,8 @@ package com.techresurrection.odotrack.data
 
 import android.content.Context
 import com.techresurrection.odotrack.core.LatLng
+import com.techresurrection.odotrack.core.Place
+import com.techresurrection.odotrack.core.Places
 import com.techresurrection.odotrack.core.Rules
 import com.techresurrection.odotrack.core.CarEvent
 import java.time.Instant
@@ -93,6 +95,14 @@ class Prefs(context: Context) {
     var lastSignal: String?
         get() = p.getString("last_signal", null)
         set(v) = p.edit().putString("last_signal", v).apply()
+
+    /** Business places you picked or typed before, so they're offered first next time. */
+    fun rememberedPlaces(): List<Place> = Places.decode(p.getString("known_places", null))
+
+    @Synchronized
+    fun rememberPlace(place: Place) {
+        p.edit().putString("known_places", Places.encode(Places.remember(rememberedPlaces(), place))).apply()
+    }
 
     fun rules() = Rules(home = home, work = work)
 

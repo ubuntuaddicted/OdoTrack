@@ -12,12 +12,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.techresurrection.odotrack.core.Classification
+import com.techresurrection.odotrack.core.Places
 import com.techresurrection.odotrack.core.Purpose
 import com.techresurrection.odotrack.data.Prefs
 import com.techresurrection.odotrack.data.Store
 import com.techresurrection.odotrack.data.Trip
 import com.techresurrection.odotrack.net.ApiException
 import com.techresurrection.odotrack.net.OdoDashClient
+import com.techresurrection.odotrack.net.PlacesClient
 import org.json.JSONObject
 import java.io.IOException
 import java.time.Instant
@@ -83,8 +85,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         .put("gps_distance", Math.round(t.gpsMiles * 10) / 10.0)
         .put("purpose", t.purpose.api)
         .put("description", t.description ?: JSONObject.NULL)
-        .put("start_location", "%.5f, %.5f".format(t.start.lat, t.start.lng))
-        .put("end_location", "%.5f, %.5f".format(t.end.lat, t.end.lng))
+        // Street addresses (from the phone's geocoder) with the coordinates kept in brackets,
+        // so OdoDash shows where you went. Falls back to plain coordinates if lookup fails.
+        .put("start_location", Places.locationText(PlacesClient.address(applicationContext, t.start), t.start))
+        .put("end_location", Places.locationText(PlacesClient.address(applicationContext, t.end), t.end))
         .put("notes", "Logged by OdoTrack")
 
     private fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().toString()

@@ -30,6 +30,13 @@
             </intent-filter>
         </activity>
 
+        <!-- "Where were you?" picker, opened from a trip notification. -->
+        <activity
+            android:name=".ui.PlacePickerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
         <service
             android:name=".tracking.TripService"
             android:exported="false"
