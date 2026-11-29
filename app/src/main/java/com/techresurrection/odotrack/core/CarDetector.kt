@@ -15,6 +15,17 @@ object CarDetector {
     /** A connection that ended this long before the trip started still counts. */
     const val LEAD_MS = 2 * 60_000L
 
+    /**
+     * Whether a Bluetooth connection goes in the car log: your car, a car you added
+     * under "Other cars", or anything that reports itself as a car stereo or hands-free
+     * kit. The "Other cars" list exists because some car stereos report a different
+     * device type, and those connections would otherwise be ignored.
+     */
+    fun shouldRecord(address: String, myCar: String?, otherCars: Collection<String>, reportsAsCar: Boolean): Boolean =
+        address.equals(myCar, ignoreCase = true) ||
+            otherCars.any { it.equals(address, ignoreCase = true) } ||
+            reportsAsCar
+
     fun detect(events: List<CarEvent>, myCar: String?, startMs: Long, endMs: Long): CarSignal {
         // Until you pick your car, a connection proves nothing about whose car it is.
         if (myCar.isNullOrBlank()) return CarSignal.NONE

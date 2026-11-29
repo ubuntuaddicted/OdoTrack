@@ -48,6 +48,15 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         }
 
         return try {
+            // Trips removed as "not my car" after they were uploaded. Already gone (404) counts as done.
+            for (id in prefs.pendingServerDeletes()) {
+                try {
+                    api.deleteTrip(id)
+                } catch (e: ApiException) {
+                    if (e.status != 404) throw e
+                }
+                prefs.removePendingServerDelete(id)
+            }
             for (f in store.fuelToSync()) {
                 val body = JSONObject()
                     .put("date", date(f.dateMs))

@@ -139,6 +139,10 @@ class MainActivity : ComponentActivity() {
         var offWork by remember(tick) { mutableStateOf(prefs.isOffWorkToday()) }
         var myCar by remember { mutableStateOf(prefs.myCarName) }
         var pickingCar by remember { mutableStateOf(false) }
+        var otherCars by remember { mutableStateOf(prefs.otherCars()) }
+        var pickingOther by remember { mutableStateOf(false) }
+        // Deleting a trip asks twice: the first tap arms it, the second deletes.
+        var confirmDelete by remember { mutableStateOf<Long?>(null) }
         var odo by remember { mutableStateOf("") }
         var gallons by remember { mutableStateOf("") }
         var cost by remember { mutableStateOf("") }
@@ -200,6 +204,8 @@ class MainActivity : ComponentActivity() {
                         OutlinedButton(onClick = { pickPlace(t.id) }) { Text("Where did I go?") }
                         if (t.description == Classification.ASK_CAR) {
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); reload() }) { Text("Work vehicle, delete it") }
+                        } else {
+                            OutlinedButton(onClick = { TripFinisher.notMyCar(this@MainActivity, t.id); reload() }) { Text("Not my car, delete it") }
                         }
                         HorizontalDivider()
                     }
@@ -208,7 +214,7 @@ class MainActivity : ComponentActivity() {
 
             Section("Recent trips") {
                 OutlinedButton(onClick = {
-                    val n = store.pendingCount()
+                    val n = store.pendingCount() + prefs.pendingServerDeletes().size
                     SyncWorker.enqueue(this@MainActivity)
                     reload()
                     toast(if (n == 0) "Nothing to send. Every answered trip is already in OdoDash."
@@ -226,6 +232,19 @@ class MainActivity : ComponentActivity() {
                         Text(t.endPlace?.let { "Went to: $it" } ?: "Place not recorded",
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         TextButton(onClick = { pickPlace(t.id) }) { Text(if (t.endPlace == null) "Add place" else "Change") }
+                    }
+                    if (confirmDelete == t.id) {
+                        Text("Delete this trip from the phone and OdoDash, and take its miles off your car's odometer?",
+                            style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                TripFinisher.notMyCar(this@MainActivity, t.id); confirmDelete = null; reload()
+                                toast("Deleted. It comes out of OdoDash at the next sync.")
+                            }) { Text("Yes, delete it") }
+                            OutlinedButton(onClick = { confirmDelete = null }) { Text("Keep it") }
+                        }
+                    } else {
+                        TextButton(onClick = { confirmDelete = t.id }) { Text("Not my car, delete it") }
                     }
                 }
             }
@@ -324,6 +343,38 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = {
                                 prefs.myCarAddress = address; prefs.myCarName = name
                                 myCar = name; pickingCar = false
+                            }, modifier = Modifier.fillMaxWidth()) { Text(if (car) "$name (car)" else name) }
+                        }
+                    }
+                }
+
+                Section("Other cars' Bluetooth") {
+                    Text("Cars you drive that aren't yours, like a family member's. Trips on their Bluetooth are skipped. " +
+                        "Add a car here if its trips still get logged: some car stereos don't identify as a car.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (otherCars.isEmpty()) Text("None added.")
+                    otherCars.forEach { (address, name) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { prefs.removeOtherCar(address); otherCars = prefs.otherCars() }) { Text("Remove") }
+                        }
+                    }
+                    OutlinedButton(onClick = {
+                        if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) askForeground.launch(foregroundPerms)
+                        else pickingOther = !pickingOther
+                    }) { Text(if (pickingOther) "Cancel" else "Add another car") }
+                    if (pickingOther) {
+                        val devices = pairedDevices().filter {
+                            !it.first.equals(prefs.myCarAddress, ignoreCase = true) && it.first !in otherCars
+                        }
+                        if (devices.isEmpty()) {
+                            Text(if (bluetoothOn()) "No other paired devices found." else "Turn Bluetooth on, then tap Add another car again.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                        devices.forEach { (address, name, car) ->
+                            Button(onClick = {
+                                prefs.addOtherCar(address, name)
+                                otherCars = prefs.otherCars(); pickingOther = false
                             }, modifier = Modifier.fillMaxWidth()) { Text(if (car) "$name (car)" else name) }
                         }
                     }

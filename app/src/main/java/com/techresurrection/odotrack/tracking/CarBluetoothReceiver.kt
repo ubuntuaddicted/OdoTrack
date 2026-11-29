@@ -7,13 +7,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.techresurrection.odotrack.core.CarDetector
 import com.techresurrection.odotrack.core.CarEvent
 import com.techresurrection.odotrack.data.Prefs
 
 /**
  * Notes when the phone connects to or disconnects from a car's Bluetooth.
- * Only cars are recorded (your chosen car, or anything that reports itself as
- * car audio or a hands-free kit), so headphones and speakers are ignored.
+ * Only cars are recorded (your chosen car, cars on your "Other cars" list, or
+ * anything that reports itself as car audio or a hands-free kit), so headphones
+ * and speakers are ignored.
  * Nothing leaves the phone: the log only decides whose car a trip was in.
  */
 class CarBluetoothReceiver : BroadcastReceiver() {
@@ -27,8 +29,7 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         val prefs = Prefs(context)
         try {
-            val isMine = device.address.equals(prefs.myCarAddress, ignoreCase = true)
-            if (isMine || isCar(device)) {
+            if (CarDetector.shouldRecord(device.address, prefs.myCarAddress, prefs.otherCars().keys, isCar(device))) {
                 prefs.addCarEvent(CarEvent(device.address, connected, System.currentTimeMillis()))
             }
         } catch (_: SecurityException) {
