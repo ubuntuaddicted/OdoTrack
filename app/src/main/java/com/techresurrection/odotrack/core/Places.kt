@@ -17,6 +17,12 @@ object Places {
     /** A place you used before counts as "here" within this distance of where you parked. */
     const val REMEMBER_RADIUS_METERS = 150.0
 
+    /**
+     * Tighter radius for filling in a place name on its own, without asking, so a
+     * neighbour of a place you used before isn't named by mistake. You can still change it.
+     */
+    const val AUTO_PLACE_RADIUS_METERS = 75.0
+
     const val MAX_CHOICES = 15
     const val MAX_REMEMBERED = 200
 
@@ -40,11 +46,11 @@ object Places {
         return (mine + found).take(MAX_CHOICES)
     }
 
-    /** The closest place you used before within [REMEMBER_RADIUS_METERS] of [here], if any. */
-    fun bestRemembered(here: LatLng, remembered: List<Place>): Place? =
+    /** The closest place you used before within [radius] meters of [here], if any. */
+    fun bestRemembered(here: LatLng, remembered: List<Place>, radius: Double = REMEMBER_RADIUS_METERS): Place? =
         remembered
             .map { it to distanceMeters(here, it.location) }
-            .filter { it.second <= REMEMBER_RADIUS_METERS }
+            .filter { it.second <= radius }
             .minByOrNull { it.second }
             ?.first
 
@@ -81,10 +87,15 @@ object Places {
     fun shortAddress(line: String?): String? =
         line?.trim()?.removeSuffix(", USA")?.removeSuffix(", United States")?.takeIf { it.isNotEmpty() }
 
-    /** What OdoDash gets as a trip's location: the address, with the coordinates kept for the record. */
-    fun locationText(address: String?, at: LatLng): String {
+    /**
+     * What OdoDash gets as a trip's start or end location: the place name if you recorded
+     * one, then the street address, with the coordinates kept in brackets for the record.
+     */
+    fun locationText(address: String?, at: LatLng, place: String? = null): String {
         val coords = "%.5f, %.5f".format(at.lat, at.lng)
-        return if (address.isNullOrBlank()) coords else "$address ($coords)"
+        val words = listOfNotNull(place?.let(::cleanName)?.takeIf { it.isNotEmpty() },
+            address?.takeIf { it.isNotBlank() }).joinToString(" — ")
+        return if (words.isEmpty()) coords else "$words ($coords)"
     }
 
     private fun key(name: String) = cleanName(name).lowercase()

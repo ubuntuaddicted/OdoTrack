@@ -21,8 +21,11 @@ data class Trip(
     val startOdometer: Double,
     val endOdometer: Double,
     val serverId: Long? = null,
-    /** True when odometer or purpose changed after it was sent; the sync PATCHes it. */
+    /** True when odometer, purpose or place changed after it was sent; the sync PATCHes it. */
     val dirty: Boolean = true,
+    /** Where you set off from / went, e.g. "Menards", if known. Only a name: never the purpose. */
+    val startPlace: String? = null,
+    val endPlace: String? = null,
 )
 
 data class FuelEntry(
@@ -36,7 +39,7 @@ data class FuelEntry(
 )
 
 /** Plain SQLite: no annotation processors, so the build stays simple. */
-class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1) {
+class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -46,7 +49,8 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1
                 start_lat REAL, start_lng REAL, end_lat REAL, end_lng REAL,
                 gps_miles REAL NOT NULL, purpose TEXT NOT NULL, description TEXT,
                 start_odo REAL NOT NULL, end_odo REAL NOT NULL,
-                server_id INTEGER, dirty INTEGER NOT NULL DEFAULT 1)"""
+                server_id INTEGER, dirty INTEGER NOT NULL DEFAULT 1,
+                start_place TEXT, end_place TEXT)"""
         )
         db.execSQL(
             """CREATE TABLE fuel(
@@ -57,7 +61,13 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // v2: place names for where a trip started and ended. Existing trips keep everything.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN start_place TEXT")
+            db.execSQL("ALTER TABLE trips ADD COLUMN end_place TEXT")
+        }
+    }
 
     fun insertTrip(t: Trip): Long = writableDatabase.insert("trips", null, t.values())
 
@@ -123,6 +133,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1
         put("gps_miles", gpsMiles); put("purpose", purpose.name); put("description", description)
         put("start_odo", startOdometer); put("end_odo", endOdometer)
         put("server_id", serverId); put("dirty", if (dirty) 1 else 0)
+        put("start_place", startPlace); put("end_place", endPlace)
     }
 
     private fun Cursor.d(col: String) = getDouble(getColumnIndexOrThrow(col))
@@ -136,6 +147,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 1
         gpsMiles = d("gps_miles"), purpose = Purpose.valueOf(s("purpose")!!),
         description = s("description"), startOdometer = d("start_odo"), endOdometer = d("end_odo"),
         serverId = nl("server_id"), dirty = l("dirty") == 1L,
+        startPlace = s("start_place"), endPlace = s("end_place"),
     )
 
     private fun Cursor.toFuel() = FuelEntry(

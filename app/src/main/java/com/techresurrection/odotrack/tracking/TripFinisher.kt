@@ -43,10 +43,14 @@ object TripFinisher {
 
         val (so, eo) = OdometerReconciler.estimate(prefs.lastOdometer, gpsMiles)
         prefs.lastOdometer = eo
+        // Name the start and end after places you recorded there before (location only).
+        val known = prefs.rememberedPlaces()
+        val startPlace = Places.bestRemembered(start, known, Places.AUTO_PLACE_RADIUS_METERS)?.name
+        val endPlace = Places.bestRemembered(end, known, Places.AUTO_PLACE_RADIUS_METERS)?.name
         val id = store.insertTrip(
             Trip(startMs = startMs, endMs = endMs, start = start, end = end, gpsMiles = gpsMiles,
                 purpose = result.purpose, description = result.description,
-                startOdometer = so, endOdometer = eo)
+                startOdometer = so, endOdometer = eo, startPlace = startPlace, endPlace = endPlace)
         )
 
         if (result.purpose == Purpose.BUSINESS && result.description?.startsWith("Return from") != true) {
@@ -54,8 +58,7 @@ object TripFinisher {
         }
         if (result.purpose == Purpose.UNKNOWN) {
             Notifications.askPurpose(context, id, gpsMiles, local(endMs),
-                askCar = result.description == Classification.ASK_CAR,
-                suggestion = Places.bestRemembered(end, prefs.rememberedPlaces())?.name)
+                askCar = result.description == Classification.ASK_CAR, place = endPlace)
         }
         SyncWorker.enqueue(context)
     }
@@ -72,21 +75,18 @@ object TripFinisher {
     }
 
     /**
-     * "Business, at [placeName]": from the place picker, or the notification's
-     * "Business: <place you used here before>" button. The name becomes the trip's
-     * description in OdoDash, is remembered for this spot, and the drive back from it
-     * today counts as business too (rule 6).
+     * Records where you went, from the "Where did you go?" picker. Only the place:
+     * whether the trip was business or personal is a separate answer ([setPurpose]).
+     * The name is remembered for this spot, so later trips ending here get it filled in.
      */
-    fun setBusinessPlace(context: Context, tripId: Long, placeName: String) {
+    fun setPlace(context: Context, tripId: Long, placeName: String) {
         val name = Places.cleanName(placeName)
-        if (name.isEmpty()) return setPurpose(context, tripId, Purpose.BUSINESS)
+        if (name.isEmpty()) return
         val store = Store(context)
         val trip = store.trip(tripId) ?: return
-        store.updateTrip(trip.copy(purpose = Purpose.BUSINESS, description = name, dirty = true))
+        store.updateTrip(trip.copy(endPlace = name, dirty = true))
         // Remember where you parked, not the shop's map pin: that's what the next trip ends near.
         Prefs(context).rememberPlace(Place(name, trip.end))
-        saveBusinessStop(context, BusinessStop(trip.end, local(trip.startMs).toLocalDate(), name))
-        Notifications.cancel(context, tripId)
         SyncWorker.enqueue(context)
     }
 

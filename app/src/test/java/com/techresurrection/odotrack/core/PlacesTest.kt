@@ -41,6 +41,12 @@ class PlacesTest {
         assertNull(Places.bestRemembered(here, listOf(Place("C", north(2_000.0)))))
     }
 
+    @Test fun `auto-filled names use the tighter radius`() {
+        val list = listOf(Place("Next door", north(100.0)))
+        assertEquals("Next door", Places.bestRemembered(here, list)?.name)
+        assertNull(Places.bestRemembered(here, list, Places.AUTO_PLACE_RADIUS_METERS))
+    }
+
     @Test fun `remembering the same place again replaces it and moves it to the end`() {
         val start = listOf(Place("Menards", north(0.0)), Place("Costco", north(5_000.0)))
         val after = Places.remember(start, Place("menards", north(10.0)))
@@ -70,5 +76,11 @@ class PlacesTest {
         assertNull(Places.shortAddress("  "))
         assertEquals("1 Main St (42.90000, -88.00000)", Places.locationText("1 Main St", here))
         assertEquals("42.90000, -88.00000", Places.locationText(null, here))
+    }
+
+    @Test fun `a recorded place name leads the location text`() {
+        assertEquals("Menards — 1 Main St (42.90000, -88.00000)", Places.locationText("1 Main St", here, "Menards"))
+        assertEquals("Menards (42.90000, -88.00000)", Places.locationText(null, here, "Menards"))
+        assertEquals("1 Main St (42.90000, -88.00000)", Places.locationText("1 Main St", here, "  "))
     }
 }

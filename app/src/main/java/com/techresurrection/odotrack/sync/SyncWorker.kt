@@ -85,10 +85,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         .put("gps_distance", Math.round(t.gpsMiles * 10) / 10.0)
         .put("purpose", t.purpose.api)
         .put("description", t.description ?: JSONObject.NULL)
-        // Street addresses (from the phone's geocoder) with the coordinates kept in brackets,
-        // so OdoDash shows where you went. Falls back to plain coordinates if lookup fails.
-        .put("start_location", Places.locationText(PlacesClient.address(applicationContext, t.start), t.start))
-        .put("end_location", Places.locationText(PlacesClient.address(applicationContext, t.end), t.end))
+        // Place name (if recorded) and street address (from the phone's geocoder), with the
+        // coordinates kept in brackets, so OdoDash shows where you went. Falls back to plain
+        // coordinates if the lookup fails.
+        .put("start_location", Places.locationText(PlacesClient.address(applicationContext, t.start), t.start, t.startPlace))
+        .put("end_location", Places.locationText(PlacesClient.address(applicationContext, t.end), t.end, t.endPlace))
         .put("notes", "Logged by OdoTrack")
 
     private fun date(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().toString()
