@@ -10,7 +10,8 @@ odometer honest with real readings at each fill-up.
   GPS runs only during the drive, in a foreground service with a "Recording trip" notification.
 - **Rules** (`core/TripClassifier.kt`, unit-tested), in order:
   1. Under 0.3 mi: ignored.
-  2. Phone on another car's Bluetooth (not yours): not your car, **not logged**.
+  2. Phone on another car's Bluetooth (not yours): not your car, **not logged**. Cars whose
+     stereo doesn't identify as a car can be added under "Other cars' Bluetooth" so this still works.
   3. Home ↔ work: **commute**.
   4. No car Bluetooth at all, weekday 7:30 to 16:00, not touching home, and you haven't ticked
      "Off work for the rest of today": probably a work vehicle, so the notification asks
@@ -29,6 +30,8 @@ odometer honest with real readings at each fill-up.
 - **Which car:** pick your car once under "My car's Bluetooth". The app notes car Bluetooth
   connects and disconnects (`tracking/CarBluetoothReceiver.kt`, `core/CarDetector.kt`); your car
   connected at any point during a drive makes it yours.
+- **Not my car:** any recent trip has a "Not my car, delete it" button. It deletes the trip on the
+  phone and in OdoDash, and takes its miles back off the odometer chain up to the next fill-up.
 - **Odometer:** each trip is chained from the last known odometer using GPS miles. A fill-up is a
   real reading; the trips since the previous fill-up are scaled to match it
   (`core/OdometerReconciler.kt`). If GPS and the odometer disagree by more than 15–20%,

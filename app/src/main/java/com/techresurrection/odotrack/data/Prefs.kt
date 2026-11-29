@@ -74,6 +74,36 @@ class Prefs(context: Context) {
         get() = p.getString("my_car_name", null)
         set(v) = p.edit().putString("my_car_name", v).apply()
 
+    /**
+     * Other cars you drive (e.g. a family member's), as address to name. Trips on
+     * their Bluetooth are skipped, even if the car stereo doesn't report itself as a car.
+     */
+    fun otherCars(): Map<String, String> = (p.getString("other_cars", "") ?: "").lines()
+        .mapNotNull { line -> line.split("|", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+        .toMap()
+
+    @Synchronized
+    fun addOtherCar(address: String, name: String) = saveOtherCars(otherCars() + (address to name))
+
+    @Synchronized
+    fun removeOtherCar(address: String) = saveOtherCars(otherCars() - address)
+
+    private fun saveOtherCars(cars: Map<String, String>) =
+        p.edit().putString("other_cars", cars.entries.joinToString("\n") { "${it.key}|${it.value}" }).apply()
+
+    /** OdoDash trip ids still to delete (trips removed as "not my car" after they were uploaded). */
+    fun pendingServerDeletes(): Set<Long> =
+        (p.getString("pending_deletes", "") ?: "").split(",").mapNotNull { it.toLongOrNull() }.toSet()
+
+    @Synchronized
+    fun addPendingServerDelete(id: Long) = savePendingDeletes(pendingServerDeletes() + id)
+
+    @Synchronized
+    fun removePendingServerDelete(id: Long) = savePendingDeletes(pendingServerDeletes() - id)
+
+    private fun savePendingDeletes(ids: Set<Long>) =
+        p.edit().putString("pending_deletes", ids.joinToString(",")).apply()
+
     /** Recent car Bluetooth connects/disconnects, newest last, capped at [MAX_EVENTS]. */
     fun carEvents(): List<CarEvent> = (p.getString("car_events", "") ?: "").lines().mapNotNull { line ->
         val parts = line.split("|")

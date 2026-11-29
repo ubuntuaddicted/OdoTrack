@@ -11,6 +11,7 @@ import com.techresurrection.odotrack.core.Place
 import com.techresurrection.odotrack.core.Places
 import com.techresurrection.odotrack.core.Purpose
 import com.techresurrection.odotrack.core.TripClassifier
+import com.techresurrection.odotrack.core.TripRemoval
 import com.techresurrection.odotrack.core.TripSummary
 import com.techresurrection.odotrack.data.FuelEntry
 import com.techresurrection.odotrack.data.Prefs
@@ -91,8 +92,18 @@ object TripFinisher {
     }
 
     /**
-     * "That was a work vehicle": drop the trip and take its miles back off the
-     * odometer chain, including any own-car trips logged after it.
+     * "Not my car": a trip in someone else's car (or a work vehicle) that was logged
+     * as yours. Works on any trip, answered or not, and also removes it from OdoDash.
+     */
+    fun notMyCar(context: Context, tripId: Long) {
+        val trip = Store(context).trip(tripId) ?: return
+        discard(context, trip)
+    }
+
+    /**
+     * Drops a trip that wasn't in your car and takes its miles back off the odometer
+     * chain (see [TripRemoval]). If it was already uploaded, it's queued for deletion
+     * in OdoDash; the next sync sends that.
      */
     private fun discard(context: Context, trip: Trip) {
         val store = Store(context)
@@ -100,13 +111,17 @@ object TripFinisher {
         val miles = trip.endOdometer - trip.startOdometer
         store.deleteTrip(trip.id)
         Notifications.cancel(context, trip.id)
+        trip.serverId?.let { prefs.addPendingServerDelete(it) }
         if (miles > 0) {
-            store.ownCarTripsSince(trip.endMs).forEach { t ->
+            val later = store.ownCarTripsSince(trip.endMs)
+            val plan = TripRemoval.plan(later.map { it.id to it.startMs }, store.nextFuel(trip.endMs)?.dateMs)
+            val shift = plan.tripIds.toSet()
+            later.filter { it.id in shift }.forEach { t ->
                 store.updateTrip(t.copy(
                     startOdometer = t.startOdometer - miles,
                     endOdometer = t.endOdometer - miles, dirty = true))
             }
-            prefs.lastOdometer = prefs.lastOdometer - miles
+            if (plan.shiftRunningOdometer) prefs.lastOdometer = prefs.lastOdometer - miles
         }
         SyncWorker.enqueue(context)
     }

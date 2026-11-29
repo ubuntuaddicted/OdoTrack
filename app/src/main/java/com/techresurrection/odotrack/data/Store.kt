@@ -116,6 +116,11 @@ class Store(context: Context) : SQLiteOpenHelper(context, "odotrack.db", null, 2
         "SELECT * FROM fuel WHERE date_ms<? ORDER BY date_ms DESC LIMIT 1",
         arrayOf(beforeMs.toString())).use { c -> if (c.moveToNext()) c.toFuel() else null }
 
+    /** The first fill-up after [afterMs], i.e. the next real odometer reading. */
+    fun nextFuel(afterMs: Long): FuelEntry? = readableDatabase.rawQuery(
+        "SELECT * FROM fuel WHERE date_ms>? ORDER BY date_ms ASC LIMIT 1",
+        arrayOf(afterMs.toString())).use { c -> if (c.moveToNext()) c.toFuel() else null }
+
     fun markFuelSynced(id: Long, serverId: Long) {
         writableDatabase.update("fuel", ContentValues().apply { put("server_id", serverId) },
             "id=?", arrayOf(id.toString()))

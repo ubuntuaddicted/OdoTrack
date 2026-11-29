@@ -34,6 +34,10 @@ class OdoDashClient(private val baseUrl: String, private val apiKey: String) {
         request("PUT", "/api/v1/trips/$tripId", body)
     }
 
+    fun deleteTrip(tripId: Long) {
+        request("DELETE", "/api/v1/trips/$tripId")
+    }
+
     fun createFuel(vehicleId: Int, body: JSONObject): Long =
         request("POST", "/api/v1/vehicles/$vehicleId/fuel", body).getLong("id")
 
