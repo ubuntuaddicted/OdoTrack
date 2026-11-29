@@ -2,6 +2,7 @@ package com.techresurrection.odotrack.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.bluetooth.BluetoothManager
 import android.os.Bundle
@@ -194,6 +195,10 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.BUSINESS); reload() }) { Text("Business") }
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.PERSONAL); reload() }) { Text("Personal") }
                         }
+                        OutlinedButton(onClick = {
+                            startActivity(Intent(this@MainActivity, PlacePickerActivity::class.java)
+                                .putExtra(PlacePickerActivity.EXTRA_TRIP_ID, t.id))
+                        }) { Text("Business at… (pick the place)") }
                         if (t.description == Classification.ASK_CAR) {
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); reload() }) { Text("Work vehicle, delete it") }
                         }

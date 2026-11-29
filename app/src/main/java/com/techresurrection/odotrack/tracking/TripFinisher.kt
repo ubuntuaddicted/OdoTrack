@@ -7,6 +7,8 @@ import com.techresurrection.odotrack.core.Classification
 import com.techresurrection.odotrack.core.LatLng
 import com.techresurrection.odotrack.core.OdometerReconciler
 import com.techresurrection.odotrack.core.OdoTrip
+import com.techresurrection.odotrack.core.Place
+import com.techresurrection.odotrack.core.Places
 import com.techresurrection.odotrack.core.Purpose
 import com.techresurrection.odotrack.core.TripClassifier
 import com.techresurrection.odotrack.core.TripSummary
@@ -52,7 +54,8 @@ object TripFinisher {
         }
         if (result.purpose == Purpose.UNKNOWN) {
             Notifications.askPurpose(context, id, gpsMiles, local(endMs),
-                askCar = result.description == Classification.ASK_CAR)
+                askCar = result.description == Classification.ASK_CAR,
+                suggestion = Places.bestRemembered(end, prefs.rememberedPlaces())?.name)
         }
         SyncWorker.enqueue(context)
     }
@@ -64,6 +67,25 @@ object TripFinisher {
         if (purpose == Purpose.WORK_VEHICLE) return discard(context, trip)
         val description = trip.description.takeUnless { it == Classification.ASK_CAR }
         store.updateTrip(trip.copy(purpose = purpose, description = description, dirty = true))
+        Notifications.cancel(context, tripId)
+        SyncWorker.enqueue(context)
+    }
+
+    /**
+     * "Business, at [placeName]": from the place picker, or the notification's
+     * "Business: <place you used here before>" button. The name becomes the trip's
+     * description in OdoDash, is remembered for this spot, and the drive back from it
+     * today counts as business too (rule 6).
+     */
+    fun setBusinessPlace(context: Context, tripId: Long, placeName: String) {
+        val name = Places.cleanName(placeName)
+        if (name.isEmpty()) return setPurpose(context, tripId, Purpose.BUSINESS)
+        val store = Store(context)
+        val trip = store.trip(tripId) ?: return
+        store.updateTrip(trip.copy(purpose = Purpose.BUSINESS, description = name, dirty = true))
+        // Remember where you parked, not the shop's map pin: that's what the next trip ends near.
+        Prefs(context).rememberPlace(Place(name, trip.end))
+        saveBusinessStop(context, BusinessStop(trip.end, local(trip.startMs).toLocalDate(), name))
         Notifications.cancel(context, tripId)
         SyncWorker.enqueue(context)
     }
