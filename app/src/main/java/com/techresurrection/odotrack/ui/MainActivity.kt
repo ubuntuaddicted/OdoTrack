@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -195,10 +196,8 @@ class MainActivity : ComponentActivity() {
                             Button(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.BUSINESS); reload() }) { Text("Business") }
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.PERSONAL); reload() }) { Text("Personal") }
                         }
-                        OutlinedButton(onClick = {
-                            startActivity(Intent(this@MainActivity, PlacePickerActivity::class.java)
-                                .putExtra(PlacePickerActivity.EXTRA_TRIP_ID, t.id))
-                        }) { Text("Business at… (pick the place)") }
+                        t.endPlace?.let { Text("Went to: $it", style = MaterialTheme.typography.bodySmall) }
+                        OutlinedButton(onClick = { pickPlace(t.id) }) { Text("Where did I go?") }
                         if (t.description == Classification.ASK_CAR) {
                             OutlinedButton(onClick = { TripFinisher.setPurpose(this@MainActivity, t.id, Purpose.WORK_VEHICLE); reload() }) { Text("Work vehicle, delete it") }
                         }
@@ -223,6 +222,11 @@ class MainActivity : ComponentActivity() {
                         if (t.serverId != null && !t.dirty) "✓ in OdoDash" else "waiting to upload"),
                         style = MaterialTheme.typography.bodySmall)
                     t.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.endPlace?.let { "Went to: $it" } ?: "Place not recorded",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { pickPlace(t.id) }) { Text(if (t.endPlace == null) "Add place" else "Change") }
+                    }
                 }
             }
 
@@ -347,6 +351,10 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** "Where did you go?" for one trip. Records the place only, never business/personal by itself. */
+    private fun pickPlace(tripId: Long) = startActivity(
+        Intent(this, PlacePickerActivity::class.java).putExtra(PlacePickerActivity.EXTRA_TRIP_ID, tripId))
 
     /** The service starts and stops a moment after the tap, so look again shortly after. */
     private fun refreshSoon() {

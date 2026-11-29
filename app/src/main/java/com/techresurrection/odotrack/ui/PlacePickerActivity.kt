@@ -45,10 +45,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * "Where were you?": opened by tapping a "Business or personal?" notification, or from
- * "Needs an answer" in the app. Lists places you used near this spot before, then named
- * businesses within ~150 m on OpenStreetMap, closest first. Picking one saves the trip
- * as business with that name as its description.
+ * "Where did you go?": opened by tapping a trip notification, or from the trip list.
+ * Lists places you recorded near this spot before, then named businesses within ~150 m
+ * on OpenStreetMap, closest first. The pick is saved as the trip's end place only;
+ * business or personal stays a separate answer (asked here too if it's still open).
  */
 class PlacePickerActivity : ComponentActivity() {
 
@@ -81,8 +81,10 @@ class PlacePickerActivity : ComponentActivity() {
         var address by remember { mutableStateOf<String?>(null) }
         var addressDone by remember { mutableStateOf(false) }
         var nearby by remember { mutableStateOf<List<Place>>(emptyList()) }
-        var status by remember { mutableStateOf("Looking up nearby businesses…") }
+        var status by remember { mutableStateOf("Looking up nearby places…") }
+        var selected by remember { mutableStateOf(trip.endPlace) }
         var typed by remember { mutableStateOf("") }
+        val unanswered = trip.purpose == Purpose.UNKNOWN
 
         LaunchedEffect(trip.id) {
             address = withContext(Dispatchers.IO) { PlacesClient.address(this@PlacePickerActivity, trip.end) }
@@ -91,21 +93,22 @@ class PlacePickerActivity : ComponentActivity() {
         LaunchedEffect(trip.id) {
             status = try {
                 nearby = withContext(Dispatchers.IO) { PlacesClient.nearby(trip.end) }
-                if (nearby.isEmpty()) "No businesses on the map within 150 m. Type the name below." else ""
+                if (nearby.isEmpty()) "No places on the map within 150 m. Type the name below." else ""
             } catch (e: Exception) {
-                "Couldn't look up nearby businesses (no signal, or the map service is busy). Type the name below."
+                "Couldn't look up nearby places (no signal, or the map service is busy). Type the name below."
             }
         }
 
         val choices = Places.choices(trip.end, nearby, remembered)
         val fmt = SimpleDateFormat("EEE MMM d, h:mm a", Locale.US)
+        val chosen = typed.takeIf { it.isNotBlank() } ?: selected
 
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Where were you?", style = MaterialTheme.typography.headlineSmall)
+            Text("Where did you go?", style = MaterialTheme.typography.headlineSmall)
             Text("Ended ${fmt.format(Date(trip.endMs))} · %.1f mi".format(trip.gpsMiles))
             Text(
                 address ?: if (addressDone) "Address unknown" else "Finding the address…",
@@ -114,47 +117,72 @@ class PlacePickerActivity : ComponentActivity() {
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
 
             choices.forEach { c ->
-                Button(onClick = { pick(trip, c.name) }, modifier = Modifier.fillMaxWidth()) {
+                val isPicked = typed.isBlank() && c.name.equals(selected, ignoreCase = true)
+                val label: @Composable () -> Unit = {
                     Column(Modifier.fillMaxWidth()) {
-                        Text(c.name)
+                        Text(if (isPicked) "✓ ${c.name}" else c.name)
                         val detail = listOfNotNull(
-                            if (c.remembered) "used here before" else c.kind,
+                            if (c.remembered) "recorded here before" else c.kind,
                             "%.0f m away".format(c.meters),
                         ).joinToString(" · ")
                         Text(detail, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                val onPick = { selected = c.name; typed = "" }
+                if (isPicked) Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) { label() }
+                else OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) { label() }
             }
 
-            HorizontalDivider()
             OutlinedTextField(
                 typed, { typed = it },
-                label = { Text("Or type the business name") },
+                label = { Text("Or type the place name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
             )
-            Button(onClick = { pick(trip, typed) }, enabled = typed.isNotBlank()) { Text("Save as business") }
+            Text(
+                chosen?.let { "Place: ${Places.cleanName(it)}" } ?: "No place picked yet (that's fine).",
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             HorizontalDivider()
-            OutlinedButton(onClick = { answer(trip, Purpose.PERSONAL) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Personal")
-            }
-            if (askCar) {
-                OutlinedButton(onClick = { answer(trip, Purpose.WORK_VEHICLE) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Work vehicle, delete it")
+            if (unanswered) {
+                // The place and the trip type are separate answers; save both at once here.
+                Text("Was this trip business or personal?")
+                Button(onClick = { save(trip, chosen, Purpose.BUSINESS) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Business")
+                }
+                Button(onClick = { save(trip, chosen, Purpose.PERSONAL) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Personal")
+                }
+                if (askCar) {
+                    OutlinedButton(onClick = { save(trip, null, Purpose.WORK_VEHICLE) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Work vehicle, delete it")
+                    }
+                }
+                if (chosen != null) {
+                    OutlinedButton(onClick = { save(trip, chosen, null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Save the place, answer business/personal later")
+                    }
+                }
+            } else {
+                Button(onClick = { save(trip, chosen, null) }, enabled = chosen != null, modifier = Modifier.fillMaxWidth()) {
+                    Text("Save place")
                 }
             }
-            TextButton(onClick = { finish() }) { Text("Decide later") }
+            TextButton(onClick = { finish() }) { Text("Cancel") }
         }
     }
 
-    private fun pick(trip: Trip, name: String) {
-        TripFinisher.setBusinessPlace(this, trip.id, name)
-        toast("Business: ${Places.cleanName(name)}")
-        finish()
-    }
-
-    private fun answer(trip: Trip, purpose: Purpose) {
-        TripFinisher.setPurpose(this, trip.id, purpose)
+    /** Records the place (if any), then the trip type (if given). The type is never inferred from the place. */
+    private fun save(trip: Trip, place: String?, purpose: Purpose?) {
+        if (purpose != Purpose.WORK_VEHICLE && !place.isNullOrBlank()) {
+            TripFinisher.setPlace(this, trip.id, place)
+        }
+        if (purpose != null) TripFinisher.setPurpose(this, trip.id, purpose)
+        val msg = listOfNotNull(
+            place?.takeIf { purpose != Purpose.WORK_VEHICLE && it.isNotBlank() }?.let { "Place: ${Places.cleanName(it)}" },
+            purpose?.let { if (it == Purpose.WORK_VEHICLE) "Deleted (work vehicle)" else it.name.lowercase().replaceFirstChar(Char::uppercase) },
+        ).joinToString(" · ")
+        if (msg.isNotEmpty()) toast(msg)
         finish()
     }
 

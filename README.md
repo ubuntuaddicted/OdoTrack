@@ -20,12 +20,12 @@ odometer honest with real readings at each fill-up.
   6. The drive back from that appointment to home or work: **business**.
   7. Anything else: a notification asks Business / Personal. No answer within a day → personal
      (except "whose car?" trips, which wait for you).
-- **Where were you?** Tap the notification (or "Business at…" under Needs an answer) to pick the
-  business you went to (`ui/PlacePickerActivity.kt`, `core/Places.kt`): places you picked near this
-  spot before come first, then named businesses within about 150 m from OpenStreetMap, closest
-  first, or type a name. The name becomes the trip's description in OdoDash, the spot is
-  remembered, and the next trip that ends there gets a "Business: <name>" button. Picking a place
-  also makes the drive back home or to work count as business (rule 6).
+- **Where did you go?** Tap a trip notification, or "Where did I go?" / "Add place" in the app, to
+  record the place (`ui/PlacePickerActivity.kt`, `core/Places.kt`): places you recorded near this
+  spot before come first, then named places within about 150 m from OpenStreetMap, closest first,
+  or type a name. This only records **where** you went; business or personal is always its own
+  answer (the picker asks it too when the trip is still open). The place is remembered, so a later
+  trip ending within ~75 m of it gets the name filled in automatically (you can change it).
 - **Which car:** pick your car once under "My car's Bluetooth". The app notes car Bluetooth
   connects and disconnects (`tracking/CarBluetoothReceiver.kt`, `core/CarDetector.kt`); your car
   connected at any point during a drive makes it yours.
@@ -38,8 +38,8 @@ odometer honest with real readings at each fill-up.
   at home or over WireGuard, so sync retries until it gets through.
 
 Calendar addresses are geocoded on the phone; only the event title is sent, as the trip description.
-Trip start and end are sent to OdoDash as street addresses from the phone's geocoder, with the
-coordinates kept in brackets. The nearby-business lookup sends only the parking spot's coordinates
+Trip start and end are sent to OdoDash as "place name — street address (coordinates)": the name
+if you recorded one, the address from the phone's geocoder, and the coordinates kept for the record. The nearby-business lookup sends only the parking spot's coordinates
 to OpenStreetMap's public Overpass API (no account or key).
 
 ## Building
