@@ -233,6 +233,16 @@ class MainActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         TextButton(onClick = { pickPlace(t.id) }) { Text(if (t.endPlace == null) "Add place" else "Change") }
                     }
+                    // Fix a wrong answer: the change is re-sent to OdoDash at the next sync.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Change to:", style = MaterialTheme.typography.bodySmall)
+                        listOf(Purpose.BUSINESS, Purpose.PERSONAL, Purpose.COMMUTE).filter { it != t.purpose }.forEach { p ->
+                            TextButton(onClick = {
+                                TripFinisher.setPurpose(this@MainActivity, t.id, p); reload()
+                                toast("Changed to ${p.name.lowercase()}. OdoDash gets it at the next sync.")
+                            }) { Text(p.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                        }
+                    }
                     if (confirmDelete == t.id) {
                         Text("Delete this trip from the phone and OdoDash, and take its miles off your car's odometer?",
                             style = MaterialTheme.typography.bodySmall)

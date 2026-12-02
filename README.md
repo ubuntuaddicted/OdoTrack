@@ -30,6 +30,8 @@ odometer honest with real readings at each fill-up.
 - **Which car:** pick your car once under "My car's Bluetooth". The app notes car Bluetooth
   connects and disconnects (`tracking/CarBluetoothReceiver.kt`, `core/CarDetector.kt`); your car
   connected at any point during a drive makes it yours.
+- **Wrong answer:** any recent trip can be changed to Business, Personal or Commute; the change goes to
+  OdoDash at the next sync.
 - **Not my car:** any recent trip has a "Not my car, delete it" button. It deletes the trip on the
   phone and in OdoDash, and takes its miles back off the odometer chain up to the next fill-up.
 - **Odometer:** each trip is chained from the last known odometer using GPS miles. A fill-up is a
